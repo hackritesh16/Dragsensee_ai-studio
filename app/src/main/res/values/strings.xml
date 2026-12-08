@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">DragSense AI</string>
+    <string name="tagline">Free Fire Aim &amp; Sensitivity Lab</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_training">Start Training</string>
+    <string name="nav_overlay_lab">Live Overlay Lab</string>
+    <string name="nav_calibration">Sensitivity Calibration</string>
+    <string name="nav_analysis">Drag Analysis</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Settings</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_aurora_hero">Aurora Glass visual backdrop</string>
+    <string name="cd_app_emblem">DragSense AI reticle emblem</string>
+    <string name="cd_ai_coach">AI Drag Coach</string>
+    <string name="cd_delete_session">Delete session</string>
+    <string name="cd_fire_button">Drag fire button</string>
+    <string name="overlay_notification_channel_name">Screen Analysis Overlay</string>
+    <string name="overlay_notification_channel_desc">Active while DragSense AI analyzes Free Fire Training Ground screen frames and displays non-blocking practice guides.</string>
+    <string name="overlay_notification_title">DragSense AI Screen Analysis Active</string>
+    <string name="overlay_notification_text">Visual overlay is pass-through. Tap Stop in the floating controller or notification to end capture.</string>
+</resources>

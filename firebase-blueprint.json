@@ -1,0 +1,299 @@
+{
+  "entities": {
+    "UserSettingsProfile": {
+      "title": "UserSettingsProfile",
+      "description": "Free Fire sensitivity matrix and HUD ergonomic settings owned by a single user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "generalSensitivity": {
+          "type": "integer",
+          "description": "General Sensitivity on 0-200 scale."
+        },
+        "redDotSensitivity": {
+          "type": "integer",
+          "description": "Red Dot Sensitivity on 0-200 scale."
+        },
+        "scope2xSensitivity": {
+          "type": "integer",
+          "description": "2x Scope Sensitivity on 0-200 scale."
+        },
+        "scope4xSensitivity": {
+          "type": "integer",
+          "description": "4x Scope Sensitivity on 0-200 scale."
+        },
+        "sniperSensitivity": {
+          "type": "integer",
+          "description": "Sniper Scope Sensitivity on 0-200 scale."
+        },
+        "fireButtonSizePercent": {
+          "type": "integer",
+          "description": "HUD Fire Button diameter percentage (36-80)."
+        },
+        "crosshairStyle": {
+          "type": "string",
+          "enum": ["AURORA_DOT", "PRECISION_CROSS", "DYNAMIC_RING"],
+          "description": "Selected crosshair reticle style."
+        },
+        "targetSpeedMultiplier": {
+          "type": "number",
+          "description": "Target strafe speed multiplier (0.5-2.0)."
+        },
+        "hapticsEnabled": {
+          "type": "boolean",
+          "description": "Whether tactile feedback is enabled."
+        },
+        "autoLandscapeTraining": {
+          "type": "boolean",
+          "description": "Whether training mode locks to landscape automatically."
+        },
+        "leftHandedFireButton": {
+          "type": "boolean",
+          "description": "Whether fire button mirrors to bottom-left."
+        },
+        "showDragTrailOverlay": {
+          "type": "boolean",
+          "description": "Whether live drag curve overlay renders during drills."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "generalSensitivity",
+        "redDotSensitivity",
+        "scope2xSensitivity",
+        "scope4xSensitivity",
+        "sniperSensitivity",
+        "fireButtonSizePercent",
+        "crosshairStyle",
+        "targetSpeedMultiplier",
+        "hapticsEnabled",
+        "autoLandscapeTraining",
+        "leftHandedFireButton",
+        "showDragTrailOverlay",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TrainingSessionRecord": {
+      "title": "TrainingSessionRecord",
+      "description": "Completed aim-training session with aggregate metrics and bounded shot drag curves.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "drillMode": {
+          "type": "string",
+          "enum": ["ONE_TAP_DRAG", "MOVING_TRACK", "FLICK_SNAP", "J_CURVE_HEADSHOT"],
+          "description": "Training drill mode executed."
+        },
+        "generalSensitivityUsed": {
+          "type": "integer",
+          "description": "General sensitivity active during the session (0-200)."
+        },
+        "totalShots": {
+          "type": "integer",
+          "description": "Total shots recorded in the drill (1-50)."
+        },
+        "headshots": {
+          "type": "integer",
+          "description": "Headshot hit count."
+        },
+        "neckHits": {
+          "type": "integer",
+          "description": "Neck hit count."
+        },
+        "bodyHits": {
+          "type": "integer",
+          "description": "Body hit count."
+        },
+        "misses": {
+          "type": "integer",
+          "description": "Missed shot count."
+        },
+        "avgReactionMs": {
+          "type": "integer",
+          "description": "Average reaction time in milliseconds."
+        },
+        "avgDragVelocity": {
+          "type": "number",
+          "description": "Average peak drag speed in px/s."
+        },
+        "avgAngleDeviationDeg": {
+          "type": "number",
+          "description": "Average drag angle deviation from vertical axis in degrees."
+        },
+        "avgOvershootRatio": {
+          "type": "number",
+          "description": "Average vertical overshoot/undershoot ratio."
+        },
+        "consistencyScore": {
+          "type": "integer",
+          "description": "Computed muscle-memory consistency score (0-100)."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Drill duration in seconds."
+        },
+        "clientTimestampMs": {
+          "type": "integer",
+          "description": "Client epoch timestamp in milliseconds for deterministic sorting and offline display."
+        },
+        "attempts": {
+          "type": "array",
+          "description": "Bounded list (max 24) of per-shot drag telemetry maps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "drillMode",
+        "generalSensitivityUsed",
+        "totalShots",
+        "headshots",
+        "neckHits",
+        "bodyHits",
+        "misses",
+        "avgReactionMs",
+        "avgDragVelocity",
+        "avgAngleDeviationDeg",
+        "avgOvershootRatio",
+        "consistencyScore",
+        "durationSeconds",
+        "clientTimestampMs",
+        "attempts",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CalibrationProfileRecord": {
+      "title": "CalibrationProfileRecord",
+      "description": "Sensitivity calibration lab result with recommended 0-200 Free Fire sensitivities.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "startingGeneralSens": {
+          "type": "integer",
+          "description": "General sensitivity before calibration (0-200)."
+        },
+        "recommendedGeneralSens": {
+          "type": "integer",
+          "description": "Recommended General sensitivity (0-200)."
+        },
+        "recommendedRedDot": {
+          "type": "integer",
+          "description": "Recommended Red Dot sensitivity (0-200)."
+        },
+        "recommendedScope2x": {
+          "type": "integer",
+          "description": "Recommended 2x Scope sensitivity (0-200)."
+        },
+        "recommendedScope4x": {
+          "type": "integer",
+          "description": "Recommended 4x Scope sensitivity (0-200)."
+        },
+        "recommendedSniper": {
+          "type": "integer",
+          "description": "Recommended Sniper sensitivity (0-200)."
+        },
+        "avgOvershootRatio": {
+          "type": "number",
+          "description": "Measured average overshoot ratio."
+        },
+        "consistencyScore": {
+          "type": "integer",
+          "description": "Calibration swipe consistency score (0-100)."
+        },
+        "diagnosisTitle": {
+          "type": "string",
+          "description": "Short calibration diagnosis label."
+        },
+        "diagnosisSummary": {
+          "type": "string",
+          "description": "Calibration explanation text."
+        },
+        "applied": {
+          "type": "boolean",
+          "description": "Whether this profile is currently active."
+        },
+        "clientTimestampMs": {
+          "type": "integer",
+          "description": "Client epoch timestamp in milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "startingGeneralSens",
+        "recommendedGeneralSens",
+        "recommendedRedDot",
+        "recommendedScope2x",
+        "recommendedScope4x",
+        "recommendedSniper",
+        "avgOvershootRatio",
+        "consistencyScore",
+        "diagnosisTitle",
+        "diagnosisSummary",
+        "applied",
+        "clientTimestampMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingsId}": {
+      "schema": {
+        "$ref": "#/entities/UserSettingsProfile"
+      },
+      "description": "User's synced sensitivity and HUD configuration document."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/TrainingSessionRecord"
+      },
+      "description": "User's aim training sessions and drag telemetry records."
+    },
+    "/users/{userId}/calibrations/{calibrationId}": {
+      "schema": {
+        "$ref": "#/entities/CalibrationProfileRecord"
+      },
+      "description": "User's sensitivity calibration history."
+    }
+  }
+}

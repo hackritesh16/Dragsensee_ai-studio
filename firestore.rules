@@ -1,0 +1,287 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSens(val) {
+      return val is int && val >= 0 && val <= 200;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    // Validation Blueprint: UserSettingsProfile
+    function isValidSettings(data, userId) {
+      return data.keys().hasAll([
+               'userId',
+               'generalSensitivity',
+               'redDotSensitivity',
+               'scope2xSensitivity',
+               'scope4xSensitivity',
+               'sniperSensitivity',
+               'fireButtonSizePercent',
+               'crosshairStyle',
+               'targetSpeedMultiplier',
+               'hapticsEnabled',
+               'autoLandscapeTraining',
+               'leftHandedFireButton',
+               'showDragTrailOverlay',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId',
+               'generalSensitivity',
+               'redDotSensitivity',
+               'scope2xSensitivity',
+               'scope4xSensitivity',
+               'sniperSensitivity',
+               'fireButtonSizePercent',
+               'crosshairStyle',
+               'targetSpeedMultiplier',
+               'hapticsEnabled',
+               'autoLandscapeTraining',
+               'leftHandedFireButton',
+               'showDragTrailOverlay',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId &&
+             isValidSens(data.generalSensitivity) &&
+             isValidSens(data.redDotSensitivity) &&
+             isValidSens(data.scope2xSensitivity) &&
+             isValidSens(data.scope4xSensitivity) &&
+             isValidSens(data.sniperSensitivity) &&
+             data.fireButtonSizePercent is int && data.fireButtonSizePercent >= 36 && data.fireButtonSizePercent <= 80 &&
+             data.crosshairStyle is string && data.crosshairStyle.size() <= 32 &&
+             data.crosshairStyle in ['AURORA_DOT', 'PRECISION_CROSS', 'DYNAMIC_RING'] &&
+             data.targetSpeedMultiplier is number && data.targetSpeedMultiplier >= 0.5 && data.targetSpeedMultiplier <= 2.0 &&
+             data.hapticsEnabled is bool &&
+             data.autoLandscapeTraining is bool &&
+             data.leftHandedFireButton is bool &&
+             data.showDragTrailOverlay is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // Validation Blueprint: TrainingSessionRecord
+    function isValidSession(data, userId) {
+      return data.keys().hasAll([
+               'userId',
+               'drillMode',
+               'generalSensitivityUsed',
+               'totalShots',
+               'headshots',
+               'neckHits',
+               'bodyHits',
+               'misses',
+               'avgReactionMs',
+               'avgDragVelocity',
+               'avgAngleDeviationDeg',
+               'avgOvershootRatio',
+               'consistencyScore',
+               'durationSeconds',
+               'clientTimestampMs',
+               'attempts',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId',
+               'drillMode',
+               'generalSensitivityUsed',
+               'totalShots',
+               'headshots',
+               'neckHits',
+               'bodyHits',
+               'misses',
+               'avgReactionMs',
+               'avgDragVelocity',
+               'avgAngleDeviationDeg',
+               'avgOvershootRatio',
+               'consistencyScore',
+               'durationSeconds',
+               'clientTimestampMs',
+               'attempts',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId &&
+             data.drillMode is string && data.drillMode.size() <= 32 &&
+             data.drillMode in ['ONE_TAP_DRAG', 'MOVING_TRACK', 'FLICK_SNAP', 'J_CURVE_HEADSHOT'] &&
+             isValidSens(data.generalSensitivityUsed) &&
+             data.totalShots is int && data.totalShots >= 1 && data.totalShots <= 50 &&
+             data.headshots is int && data.headshots >= 0 && data.headshots <= 50 &&
+             data.neckHits is int && data.neckHits >= 0 && data.neckHits <= 50 &&
+             data.bodyHits is int && data.bodyHits >= 0 && data.bodyHits <= 50 &&
+             data.misses is int && data.misses >= 0 && data.misses <= 50 &&
+             data.avgReactionMs is int && data.avgReactionMs >= 0 && data.avgReactionMs <= 15000 &&
+             data.avgDragVelocity is number && data.avgDragVelocity >= 0 && data.avgDragVelocity <= 50000 &&
+             data.avgAngleDeviationDeg is number && data.avgAngleDeviationDeg >= 0 && data.avgAngleDeviationDeg <= 90 &&
+             data.avgOvershootRatio is number && data.avgOvershootRatio >= -5.0 && data.avgOvershootRatio <= 5.0 &&
+             data.consistencyScore is int && data.consistencyScore >= 0 && data.consistencyScore <= 100 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 3600 &&
+             data.clientTimestampMs is int && data.clientTimestampMs >= 0 &&
+             data.attempts is list && data.attempts.size() <= 24 &&
+             (data.attempts.size() == 0 || data.attempts[0] is map) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // Validation Blueprint: CalibrationProfileRecord
+    function isValidCalibration(data, userId) {
+      return data.keys().hasAll([
+               'userId',
+               'startingGeneralSens',
+               'recommendedGeneralSens',
+               'recommendedRedDot',
+               'recommendedScope2x',
+               'recommendedScope4x',
+               'recommendedSniper',
+               'avgOvershootRatio',
+               'consistencyScore',
+               'diagnosisTitle',
+               'diagnosisSummary',
+               'applied',
+               'clientTimestampMs',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId',
+               'startingGeneralSens',
+               'recommendedGeneralSens',
+               'recommendedRedDot',
+               'recommendedScope2x',
+               'recommendedScope4x',
+               'recommendedSniper',
+               'avgOvershootRatio',
+               'consistencyScore',
+               'diagnosisTitle',
+               'diagnosisSummary',
+               'applied',
+               'clientTimestampMs',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId &&
+             isValidSens(data.startingGeneralSens) &&
+             isValidSens(data.recommendedGeneralSens) &&
+             isValidSens(data.recommendedRedDot) &&
+             isValidSens(data.recommendedScope2x) &&
+             isValidSens(data.recommendedScope4x) &&
+             isValidSens(data.recommendedSniper) &&
+             data.avgOvershootRatio is number && data.avgOvershootRatio >= -5.0 && data.avgOvershootRatio <= 5.0 &&
+             data.consistencyScore is int && data.consistencyScore >= 0 && data.consistencyScore <= 100 &&
+             data.diagnosisTitle is string && data.diagnosisTitle.size() >= 1 && data.diagnosisTitle.size() <= 80 &&
+             data.diagnosisSummary is string && data.diagnosisSummary.size() >= 1 && data.diagnosisSummary.size() <= 400 &&
+             data.applied is bool &&
+             data.clientTimestampMs is int && data.clientTimestampMs >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // User-scoped Settings Subcollection
+    match /users/{userId}/settings/{settingsId} {
+      allow get: if isOwner(userId) && isValidId(settingsId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(settingsId) &&
+                       isValidSettings(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(settingsId) &&
+                       isValidSettings(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'generalSensitivity',
+                         'redDotSensitivity',
+                         'scope2xSensitivity',
+                         'scope4xSensitivity',
+                         'sniperSensitivity',
+                         'fireButtonSizePercent',
+                         'crosshairStyle',
+                         'targetSpeedMultiplier',
+                         'hapticsEnabled',
+                         'autoLandscapeTraining',
+                         'leftHandedFireButton',
+                         'showDragTrailOverlay',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(settingsId);
+    }
+
+    // User-scoped Training Sessions Subcollection
+    match /users/{userId}/sessions/{sessionId} {
+      allow get: if isOwner(userId) && isValidId(sessionId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(sessionId);
+    }
+
+    // User-scoped Calibration History Subcollection
+    match /users/{userId}/calibrations/{calibrationId} {
+      allow get: if isOwner(userId) && isValidId(calibrationId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(calibrationId) &&
+                       isValidCalibration(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(calibrationId) &&
+                       isValidCalibration(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'applied',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(calibrationId);
+    }
+  }
+}

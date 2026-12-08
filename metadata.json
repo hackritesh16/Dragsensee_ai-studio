@@ -1,0 +1,6 @@
+{
+  "name": "DragSense AI",
+  "description": "Personal Free Fire-style aim training, General Sensitivity calibration, drag telemetry analysis, and AI-powered muscle-memory coaching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
