@@ -9,17 +9,26 @@ import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Full-screen transparent visual overlay drawn over Free Fire Training Ground.
  *
  * Attached with FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE so normal touch controls
  * pass directly to the game underneath without any interference.
+ *
+ * Renders:
+ * - Calibrated Fire Button circle (preserved and screen-aligned)
+ * - Calibrated Crosshair tracking circle + real tracked crosshair marker
+ * - Calibrated Enemy search ROI + real detected vertical body rectangle & estimated head circle
+ * - Enemy movement (Left/Right/Stationary), range (Short/Mid/Long), and confidence tag
+ * - Optional manual target correction anchor (when enabled by player)
  */
 class VisualOverlayCanvasView(context: Context) : View(context) {
 
     private var config: OverlayCalibrationConfig = OverlayCalibrationConfig()
     private var frameResult: FrameAnalysisResult = FrameAnalysisResult()
+    private var manualCorrection: ManualTargetCorrection = ManualTargetCorrection()
     private var analysisActive: Boolean = true
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -30,7 +39,7 @@ class VisualOverlayCanvasView(context: Context) : View(context) {
     private val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        pathEffect = DashPathEffect(floatArrayOf(dp(8f), dp(6f)), 0f)
+        pathEffect = DashPathEffect(floatArrayOf(dp(7f), dp(5f)), 0f)
     }
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -40,18 +49,22 @@ class VisualOverlayCanvasView(context: Context) : View(context) {
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = sp(10.5f)
         isFakeBoldText = true
-        setShadowLayer(4f, 0f, 1f, Color.argb(180, 5, 10, 20))
+        setShadowLayer(4f, 0f, 1f, Color.argb(190, 5, 10, 20))
     }
 
-    private val enemyRect = RectF()
+    private val enemyRoiRect = RectF()
+    private val detectedBodyRect = RectF()
+    private val manualAnchorRect = RectF()
 
     fun updateOverlayState(
         newConfig: OverlayCalibrationConfig,
         newResult: FrameAnalysisResult,
+        newManualCorrection: ManualTargetCorrection,
         isAnalyzing: Boolean
     ) {
         config = newConfig
         frameResult = newResult
+        manualCorrection = newManualCorrection
         analysisActive = isAnalyzing
         invalidate()
     }
@@ -78,89 +91,150 @@ class VisualOverlayCanvasView(context: Context) : View(context) {
         val enemyCy = config.enemyZone.centerY * h
         val enemyHalfW = (config.enemyZone.widthFraction * w) * 0.5f
         val enemyHalfH = (config.enemyZone.heightFraction * h) * 0.5f
-        val headCy = config.enemyZone.headCenterY * h
-        val headR = config.enemyZone.headRadiusFraction * minDim
+        val calibratedHeadCy = config.enemyZone.headCenterY * h
+        val calibratedHeadR = config.enemyZone.headRadiusFraction * minDim
 
-        // 1. Transparent alignment guide lines
-        if (config.showGuideLines) {
-            dashedPaint.strokeWidth = strokePx * 0.72f
-            dashedPaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.42f)
-            if (config.showFireZone && config.showCrosshairZone) {
-                canvas.drawLine(fireCx, fireCy, chCx, chCy, dashedPaint)
-            }
-            if (config.showCrosshairZone && config.showEnemyZone) {
-                dashedPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.48f)
-                canvas.drawLine(chCx, chCy, enemyCx, headCy, dashedPaint)
-            }
-        }
-
-        // 2. Enemy vertical rectangular detection box + separate Head-Position circle
+        // 1. Calibrated Enemy ROI box + calibrated head guide
         if (config.showEnemyZone) {
-            enemyRect.set(
+            enemyRoiRect.set(
                 enemyCx - enemyHalfW,
                 enemyCy - enemyHalfH,
                 enemyCx + enemyHalfW,
                 enemyCy + enemyHalfH
             )
 
-            // Subtle interior tint
-            fillPaint.color = withAlpha(COLOR_INDIGO, baseOpacity * 0.10f)
-            canvas.drawRoundRect(enemyRect, dp(10f), dp(10f), fillPaint)
+            // Subtle ROI search frame (dashed when live enemy body is detected so body box stands out)
+            val roiAlpha = if (analysisActive && frameResult.enemyDetected) baseOpacity * 0.42f else baseOpacity * 0.78f
+            fillPaint.color = withAlpha(COLOR_INDIGO, baseOpacity * 0.06f)
+            canvas.drawRoundRect(enemyRoiRect, dp(10f), dp(10f), fillPaint)
 
-            // Vertical box outline
-            strokePaint.strokeWidth = strokePx
-            strokePaint.color = withAlpha(
-                if (frameResult.enemyDetected) COLOR_MINT else COLOR_INDIGO,
-                baseOpacity * 0.85f
-            )
-            canvas.drawRoundRect(enemyRect, dp(10f), dp(10f), strokePaint)
+            dashedPaint.strokeWidth = strokePx * 0.85f
+            dashedPaint.color = withAlpha(COLOR_INDIGO, roiAlpha)
+            canvas.drawRoundRect(enemyRoiRect, dp(10f), dp(10f), dashedPaint)
 
-            // Vertical center axis line inside enemy box
-            dashedPaint.strokeWidth = strokePx * 0.65f
-            dashedPaint.color = withAlpha(COLOR_INDIGO, baseOpacity * 0.45f)
-            canvas.drawLine(enemyCx, enemyRect.top + dp(6f), enemyCx, enemyRect.bottom - dp(6f), dashedPaint)
+            // Calibrated head guide circle (dimmed when real detected head circle is active)
+            val guideHeadAlpha = if (analysisActive && frameResult.enemyDetected) baseOpacity * 0.30f else baseOpacity * 0.78f
+            strokePaint.strokeWidth = strokePx * 0.85f
+            strokePaint.color = withAlpha(COLOR_HEAD_CRIMSON, guideHeadAlpha)
+            canvas.drawCircle(enemyCx, calibratedHeadCy, calibratedHeadR, strokePaint)
 
-            // Separate Head-Position Circle
-            fillPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.16f)
-            canvas.drawCircle(enemyCx, headCy, headR, fillPaint)
-
-            strokePaint.strokeWidth = strokePx * 1.05f
-            strokePaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.92f)
-            canvas.drawCircle(enemyCx, headCy, headR, strokePaint)
-
-            // Head center pinpoint dot
-            fillPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.95f)
-            canvas.drawCircle(enemyCx, headCy, dp(2.4f), fillPaint)
-
-            // Real detected enemy & head markers (ONLY drawn when truly detected in captured frame)
-            if (analysisActive && frameResult.enemyDetected) {
-                val detEx = frameResult.detectedEnemyX
-                val detEy = frameResult.detectedEnemyY
-                if (detEx != null && detEy != null) {
-                    strokePaint.strokeWidth = strokePx * 0.9f
-                    strokePaint.color = withAlpha(COLOR_MINT, baseOpacity * 0.92f)
-                    canvas.drawCircle(detEx * w, detEy * h, dp(8f), strokePaint)
-                }
-                val detHx = frameResult.detectedHeadX
-                val detHy = frameResult.detectedHeadY
-                if (detHx != null && detHy != null) {
-                    fillPaint.color = withAlpha(COLOR_MINT, baseOpacity * 0.95f)
-                    canvas.drawCircle(detHx * w, detHy * h, dp(4f), fillPaint)
-                    strokePaint.strokeWidth = strokePx * 0.95f
-                    strokePaint.color = withAlpha(COLOR_MINT, baseOpacity * 0.88f)
-                    canvas.drawCircle(detHx * w, detHy * h, dp(11f), strokePaint)
-                }
-            }
-
-            labelPaint.color = withAlpha(COLOR_INDIGO, baseOpacity * 0.92f)
-            canvas.drawText("ENEMY", enemyRect.left + dp(4f), enemyRect.top - dp(5f), labelPaint)
-            labelPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.95f)
-            canvas.drawText("HEAD", enemyCx + headR + dp(5f), headCy + dp(3.5f), labelPaint)
+            labelPaint.color = withAlpha(COLOR_INDIGO, roiAlpha)
+            canvas.drawText("ENEMY ROI", enemyRoiRect.left + dp(4f), enemyRoiRect.top - dp(5f), labelPaint)
         }
 
-        // 3. Crosshair circular tracking zone
+        // 2. Manual Target Correction Anchor (shown whenever player activates manual assist)
+        if (manualCorrection.enabled) {
+            val ax = manualCorrection.anchorX * w
+            val ay = manualCorrection.anchorY * h
+            val halfW = (manualCorrection.searchWidthFraction * w) * 0.5f
+            val halfH = (manualCorrection.searchHeightFraction * h) * 0.5f
+            manualAnchorRect.set(ax - halfW, ay - halfH, ax + halfW, ay + halfH)
+
+            dashedPaint.strokeWidth = strokePx * 0.9f
+            dashedPaint.color = withAlpha(COLOR_AMBER, baseOpacity * 0.85f)
+            canvas.drawRoundRect(manualAnchorRect, dp(8f), dp(8f), dashedPaint)
+
+            strokePaint.strokeWidth = strokePx * 0.85f
+            strokePaint.color = withAlpha(COLOR_AMBER, baseOpacity * 0.92f)
+            canvas.drawLine(ax - dp(7f), ay, ax + dp(7f), ay, strokePaint)
+            canvas.drawLine(ax, ay - dp(7f), ax, ay + dp(7f), strokePaint)
+
+            labelPaint.color = withAlpha(COLOR_AMBER, baseOpacity * 0.95f)
+            canvas.drawText("MANUAL ANCHOR", manualAnchorRect.left + dp(3f), manualAnchorRect.top - dp(4f), labelPaint)
+        }
+
+        // 3. Real Detected Enemy Vertical Body Rectangle & Estimated Head Circle (ONLY when truly detected)
+        if (analysisActive && config.showEnemyZone && frameResult.enemyDetected) {
+            val l = frameResult.detectedEnemyLeft
+            val t = frameResult.detectedEnemyTop
+            val r = frameResult.detectedEnemyRight
+            val b = frameResult.detectedEnemyBottom
+            if (l != null && t != null && r != null && b != null) {
+                detectedBodyRect.set(l * w, t * h, r * w, b * h)
+
+                fillPaint.color = withAlpha(COLOR_MINT, baseOpacity * 0.11f)
+                canvas.drawRoundRect(detectedBodyRect, dp(6f), dp(6f), fillPaint)
+
+                strokePaint.strokeWidth = strokePx * 1.15f
+                strokePaint.color = withAlpha(COLOR_MINT, baseOpacity * 0.95f)
+                canvas.drawRoundRect(detectedBodyRect, dp(6f), dp(6f), strokePaint)
+
+                // Corner accent brackets for rapid visual lock readability
+                val corner = min(dp(12f), min(detectedBodyRect.width(), detectedBodyRect.height()) * 0.25f)
+                strokePaint.strokeWidth = strokePx * 1.45f
+                strokePaint.color = withAlpha(COLOR_CYAN, baseOpacity)
+                // Top-left
+                canvas.drawLine(detectedBodyRect.left, detectedBodyRect.top + corner, detectedBodyRect.left, detectedBodyRect.top, strokePaint)
+                canvas.drawLine(detectedBodyRect.left, detectedBodyRect.top, detectedBodyRect.left + corner, detectedBodyRect.top, strokePaint)
+                // Top-right
+                canvas.drawLine(detectedBodyRect.right - corner, detectedBodyRect.top, detectedBodyRect.right, detectedBodyRect.top, strokePaint)
+                canvas.drawLine(detectedBodyRect.right, detectedBodyRect.top, detectedBodyRect.right, detectedBodyRect.top + corner, strokePaint)
+                // Bottom-left
+                canvas.drawLine(detectedBodyRect.left, detectedBodyRect.bottom - corner, detectedBodyRect.left, detectedBodyRect.bottom, strokePaint)
+                canvas.drawLine(detectedBodyRect.left, detectedBodyRect.bottom, detectedBodyRect.left + corner, detectedBodyRect.bottom, strokePaint)
+                // Bottom-right
+                canvas.drawLine(detectedBodyRect.right - corner, detectedBodyRect.bottom, detectedBodyRect.right, detectedBodyRect.bottom, strokePaint)
+                canvas.drawLine(detectedBodyRect.right, detectedBodyRect.bottom - corner, detectedBodyRect.right, detectedBodyRect.bottom, strokePaint)
+
+                // Diagnostic telemetry label above detected body rectangle
+                val confPct = (frameResult.enemyConfidence * 100f).roundToInt()
+                val dirLabel = frameResult.movementDirection.shortCode
+                val rangeLabel = frameResult.rangeClass.label.uppercase()
+                val sourceTag = if (frameResult.detectionSource == DetectionSource.MANUAL_ASSISTED) " [M]" else ""
+                labelPaint.color = withAlpha(COLOR_MINT, baseOpacity)
+                canvas.drawText(
+                    "$rangeLabel • $dirLabel • $confPct%$sourceTag",
+                    detectedBodyRect.left,
+                    (detectedBodyRect.top - dp(5f)).coerceAtLeast(dp(14f)),
+                    labelPaint
+                )
+            }
+
+            // Estimated Head Position Circle
+            val hx = frameResult.detectedHeadX
+            val hy = frameResult.detectedHeadY
+            if (hx != null && hy != null) {
+                val headPxX = hx * w
+                val headPxY = hy * h
+                val headPxR = ((frameResult.detectedHeadRadiusNorm ?: config.enemyZone.headRadiusFraction) * minDim)
+                    .coerceIn(dp(8f), dp(42f))
+
+                fillPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.22f)
+                canvas.drawCircle(headPxX, headPxY, headPxR, fillPaint)
+
+                strokePaint.strokeWidth = strokePx * 1.15f
+                strokePaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity)
+                canvas.drawCircle(headPxX, headPxY, headPxR, strokePaint)
+
+                fillPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity)
+                canvas.drawCircle(headPxX, headPxY, dp(2.8f), fillPaint)
+
+                labelPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity)
+                canvas.drawText("HEAD", headPxX + headPxR + dp(4f), headPxY + dp(3.5f), labelPaint)
+            }
+        }
+
+        // 4. Relative Crosshair-to-Head Alignment Error Vector (ONLY when both are genuinely detected)
+        if (analysisActive && config.showGuideLines && frameResult.crosshairDetected && frameResult.enemyDetected) {
+            val cx = frameResult.detectedCrosshairX
+            val cy = frameResult.detectedCrosshairY
+            val hx = frameResult.detectedHeadX
+            val hy = frameResult.detectedHeadY
+            if (cx != null && cy != null && hx != null && hy != null) {
+                dashedPaint.strokeWidth = strokePx * 0.8f
+                dashedPaint.color = withAlpha(COLOR_HEAD_CRIMSON, baseOpacity * 0.72f)
+                canvas.drawLine(cx * w, cy * h, hx * w, hy * h, dashedPaint)
+            }
+        } else if (config.showGuideLines && config.showFireZone && config.showCrosshairZone) {
+            // Subtle static calibration reference between Fire and Crosshair zones
+            dashedPaint.strokeWidth = strokePx * 0.65f
+            dashedPaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.30f)
+            canvas.drawLine(fireCx, fireCy, chCx, chCy, dashedPaint)
+        }
+
+        // 5. Crosshair circular tracking zone + real tracked crosshair marker
         if (config.showCrosshairZone) {
-            fillPaint.color = withAlpha(COLOR_TEAL, baseOpacity * 0.08f)
+            fillPaint.color = withAlpha(COLOR_TEAL, baseOpacity * 0.07f)
             canvas.drawCircle(chCx, chCy, chR, fillPaint)
 
             strokePaint.strokeWidth = strokePx
@@ -171,34 +245,37 @@ class VisualOverlayCanvasView(context: Context) : View(context) {
             canvas.drawCircle(chCx, chCy, chR, strokePaint)
 
             // Reticle edge ticks
-            val tickLen = dp(7f)
-            val gap = chR * 0.36f
-            strokePaint.strokeWidth = strokePx * 0.8f
-            strokePaint.color = withAlpha(COLOR_TEAL, baseOpacity * 0.72f)
+            val gap = chR * 0.38f
+            strokePaint.strokeWidth = strokePx * 0.75f
+            strokePaint.color = withAlpha(COLOR_TEAL, baseOpacity * 0.68f)
             canvas.drawLine(chCx - chR + dp(2f), chCy, chCx - gap, chCy, strokePaint)
             canvas.drawLine(chCx + gap, chCy, chCx + chR - dp(2f), chCy, strokePaint)
             canvas.drawLine(chCx, chCy - chR + dp(2f), chCx, chCy - gap, strokePaint)
             canvas.drawLine(chCx, chCy + gap, chCx, chCy + chR - dp(2f), strokePaint)
-            canvas.drawLine(chCx - tickLen * 0.45f, chCy, chCx + tickLen * 0.45f, chCy, strokePaint)
 
-            // Real detected crosshair marker (ONLY drawn when detected from real frame)
+            // Real tracked crosshair marker
             if (analysisActive && frameResult.crosshairDetected) {
                 val detCx = frameResult.detectedCrosshairX
                 val detCy = frameResult.detectedCrosshairY
                 if (detCx != null && detCy != null) {
                     fillPaint.color = withAlpha(COLOR_CYAN, baseOpacity)
-                    canvas.drawCircle(detCx * w, detCy * h, dp(3.2f), fillPaint)
-                    strokePaint.strokeWidth = strokePx * 0.85f
-                    strokePaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.85f)
-                    canvas.drawCircle(detCx * w, detCy * h, dp(9f), strokePaint)
+                    canvas.drawCircle(detCx * w, detCy * h, dp(3.0f), fillPaint)
+                    strokePaint.strokeWidth = strokePx * 0.9f
+                    strokePaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.92f)
+                    canvas.drawCircle(detCx * w, detCy * h, dp(8.5f), strokePaint)
                 }
             }
 
+            val chConf = if (frameResult.crosshairDetected) {
+                " ${(frameResult.crosshairConfidence * 100f).roundToInt()}%"
+            } else {
+                ""
+            }
             labelPaint.color = withAlpha(COLOR_TEAL, baseOpacity * 0.90f)
-            canvas.drawText("CROSSHAIR", chCx - dp(28f), chCy + chR + dp(13f), labelPaint)
+            canvas.drawText("CH$chConf", chCx - dp(16f), chCy + chR + dp(13f), labelPaint)
         }
 
-        // 4. Fire Button circular overlay zone
+        // 6. Preserved Calibrated Fire Button circular overlay zone (exact screen-aligned coordinates)
         if (config.showFireZone) {
             fillPaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.11f)
             canvas.drawCircle(fireCx, fireCy, fireR, fillPaint)
@@ -207,25 +284,9 @@ class VisualOverlayCanvasView(context: Context) : View(context) {
             strokePaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.92f)
             canvas.drawCircle(fireCx, fireCy, fireR, strokePaint)
 
-            // Upward drag direction reference arrow inside fire button circle
-            val arrowLen = fireR * 0.45f
-            strokePaint.strokeWidth = strokePx * 0.85f
-            strokePaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.72f)
-            canvas.drawLine(fireCx, fireCy + arrowLen * 0.55f, fireCx, fireCy - arrowLen * 0.65f, strokePaint)
-            canvas.drawLine(
-                fireCx,
-                fireCy - arrowLen * 0.65f,
-                fireCx - dp(5f),
-                fireCy - arrowLen * 0.65f + dp(6f),
-                strokePaint
-            )
-            canvas.drawLine(
-                fireCx,
-                fireCy - arrowLen * 0.65f,
-                fireCx + dp(5f),
-                fireCy - arrowLen * 0.65f + dp(6f),
-                strokePaint
-            )
+            // Small center reference dot (no dynamic drag guides in this phase)
+            fillPaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.80f)
+            canvas.drawCircle(fireCx, fireCy, dp(2.6f), fillPaint)
 
             labelPaint.color = withAlpha(COLOR_CYAN, baseOpacity * 0.92f)
             canvas.drawText("FIRE", fireCx - dp(12f), fireCy - fireR - dp(6f), labelPaint)
@@ -249,5 +310,6 @@ class VisualOverlayCanvasView(context: Context) : View(context) {
         private const val COLOR_INDIGO = 0xFF4D7CFE.toInt()
         private const val COLOR_HEAD_CRIMSON = 0xFFFF4D6D.toInt()
         private const val COLOR_MINT = 0xFF2EE59D.toInt()
+        private const val COLOR_AMBER = 0xFFFFB703.toInt()
     }
 }

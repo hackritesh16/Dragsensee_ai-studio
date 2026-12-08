@@ -87,11 +87,17 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.model.UserSettings
+import com.example.data.repository.TrackingSampleRepository
 import com.example.overlay.EditableZoneType
 import com.example.overlay.LiveOverlayRuntimeSnapshot
+import com.example.overlay.ManualTargetCorrection
 import com.example.overlay.OverlayCalibrationConfig
 import com.example.overlay.OverlayCalibrationStore
 import com.example.overlay.OverlayRuntimeState
@@ -103,7 +109,7 @@ import com.example.ui.components.AuroraGlowButton
 import com.example.ui.components.AuroraTopBar
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.TagPill
-import com.example.ui.components.TelemetryStatChip
+import com.example.viewmodel.OverlayTrackingViewModel
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
 import com.example.ui.theme.AuroraTeal
@@ -140,8 +146,20 @@ fun OverlayLabScreen(
         }
     }
 
+    val trackingViewModel: OverlayTrackingViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                OverlayTrackingViewModel(TrackingSampleRepository.fromContext(app))
+            }
+        }
+    )
+
     val savedConfig by OverlayCalibrationStore.config.collectAsStateWithLifecycle()
     val runtime by OverlayRuntimeState.snapshot.collectAsStateWithLifecycle()
+    val recentSamples by trackingViewModel.recentSamples.collectAsStateWithLifecycle()
+    val totalSampleCount by trackingViewModel.totalSampleCount.collectAsStateWithLifecycle()
+    val alignedPairCount by trackingViewModel.alignedPairCount.collectAsStateWithLifecycle()
 
     var draftConfig by remember(savedConfig) { mutableStateOf(savedConfig) }
     var sensText by remember(savedConfig.generalSensitivity) {
@@ -275,8 +293,32 @@ fun OverlayLabScreen(
                     }
                 )
 
-                // 2. Real-Time Frame Analysis Readout (No Fake Data)
-                LiveAnalysisTelemetryCard(runtime = runtime)
+                // 2. Real-Time Enemy & Crosshair Tracking Diagnostics, Manual Correction & Local Room Samples
+                OverlayTrackingDiagnosticsSection(
+                    runtime = runtime,
+                    recentSamples = recentSamples,
+                    totalSampleCount = totalSampleCount,
+                    alignedPairCount = alignedPairCount,
+                    onToggleRecordingSamples = { enabled ->
+                        OverlayRuntimeState.setRecordingSamples(enabled)
+                        feedbackMessage = if (enabled) {
+                            "Local tracking sample recording enabled."
+                        } else {
+                            "Local tracking sample recording paused."
+                        }
+                    },
+                    onUpdateManualCorrection = { transform ->
+                        OverlayRuntimeState.updateManualCorrection(transform)
+                    },
+                    onClearManualCorrection = {
+                        OverlayRuntimeState.clearManualCorrection()
+                        feedbackMessage = "Manual target anchor cleared."
+                    },
+                    onClearSavedSamples = {
+                        trackingViewModel.clearAllSamples()
+                        feedbackMessage = "Cleared local tracking samples."
+                    }
+                )
 
                 // 3. Interactive 3-Zone Calibration Canvas + Fine Controls
                 AuroraGlassCard(
@@ -345,6 +387,7 @@ fun OverlayLabScreen(
                         InteractiveZoneCalibrationCanvas(
                             config = draftConfig,
                             selectedZone = selectedZone,
+                            manualCorrection = runtime.manualCorrection,
                             onDragSelectedZone = { dxNorm, dyNorm ->
                                 val updated = when (selectedZone) {
                                     EditableZoneType.FIRE_BUTTON -> draftConfig.copy(
@@ -770,109 +813,10 @@ private fun PermissionStatusRow(
 }
 
 @Composable
-private fun LiveAnalysisTelemetryCard(runtime: LiveOverlayRuntimeSnapshot) {
-    val frame = runtime.lastFrameResult
-    val movePct = (frame.visibleMovementScore * 100f).roundToInt()
-
-    AuroraGlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        accentColor = AuroraTeal,
-        contentPadding = PaddingValues(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionLabel(text = "Live Screen-Frame Status", accent = AuroraTeal)
-                Text(
-                    text = if (runtime.framesAnalyzed > 0L) {
-                        "${runtime.fps.roundToInt()} FPS • ${runtime.framesAnalyzed} frames"
-                    } else {
-                        "No frames yet"
-                    },
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = InkSecondary
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TelemetryStatChip(
-                    label = "Crosshair",
-                    value = if (frame.crosshairDetected) "FOUND" else "--",
-                    accent = if (frame.crosshairDetected) AuroraCyan else InkMuted,
-                    modifier = Modifier.weight(1f)
-                )
-                TelemetryStatChip(
-                    label = "Enemy/Head",
-                    value = if (frame.enemyDetected) "FOUND" else "--",
-                    accent = if (frame.enemyDetected) OptimalMint else InkMuted,
-                    modifier = Modifier.weight(1f)
-                )
-                TelemetryStatChip(
-                    label = "Screen Move",
-                    value = if (runtime.framesAnalyzed > 0L) "$movePct%" else "--",
-                    accent = AuroraTeal,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DeepSpaceSurface.copy(alpha = 0.72f))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when (runtime.status) {
-                                OverlayServiceStatus.RUNNING -> OptimalMint
-                                OverlayServiceStatus.PAUSED -> NeckAmber
-                                OverlayServiceStatus.ERROR -> HeadshotCrimson
-                                OverlayServiceStatus.IDLE -> InkMuted
-                            }
-                        )
-                )
-                Text(
-                    text = frame.statusNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (frame.enemyDetected && frame.detectedHeadX != null && frame.detectedHeadY != null) {
-                Text(
-                    text = String.format(
-                        "Detected Head: (%.2f, %.2f)  •  Head Vertical Delta: %+.3f",
-                        frame.detectedHeadX,
-                        frame.detectedHeadY,
-                        frame.headDeltaYNormalized ?: 0f
-                    ),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = OptimalMint
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun InteractiveZoneCalibrationCanvas(
     config: OverlayCalibrationConfig,
     selectedZone: EditableZoneType,
+    manualCorrection: ManualTargetCorrection,
     onDragSelectedZone: (dxNorm: Float, dyNorm: Float) -> Unit
 ) {
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
@@ -974,6 +918,26 @@ private fun InteractiveZoneCalibrationCanvas(
                     color = HeadshotCrimson.copy(alpha = alpha),
                     radius = 3.dp.toPx(),
                     center = headCenter
+                )
+            }
+
+            // Optional Manual Target Correction anchor preview
+            if (manualCorrection.enabled) {
+                val ax = manualCorrection.anchorX * w
+                val ay = manualCorrection.anchorY * h
+                val mw = manualCorrection.searchWidthFraction * w
+                val mh = manualCorrection.searchHeightFraction * h
+                drawRoundRect(
+                    color = NeckAmber.copy(alpha = alpha * 0.85f),
+                    topLeft = Offset(ax - mw * 0.5f, ay - mh * 0.5f),
+                    size = Size(mw, mh),
+                    cornerRadius = CornerRadius(8f, 8f),
+                    style = Stroke(width = strokePx * 0.9f, pathEffect = dashEffect)
+                )
+                drawCircle(
+                    color = NeckAmber.copy(alpha = alpha),
+                    radius = 3.dp.toPx(),
+                    center = Offset(ax, ay)
                 )
             }
 

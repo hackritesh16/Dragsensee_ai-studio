@@ -16,10 +16,39 @@ object OverlayRuntimeState {
         _snapshot.update(transform)
     }
 
+    fun updateManualCorrection(transform: (ManualTargetCorrection) -> ManualTargetCorrection) {
+        _snapshot.update { prev ->
+            prev.copy(
+                manualCorrection = transform(prev.manualCorrection).copy(
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun clearManualCorrection() {
+        _snapshot.update { prev ->
+            prev.copy(
+                manualCorrection = ManualTargetCorrection(
+                    enabled = false,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun setRecordingSamples(enabled: Boolean) {
+        _snapshot.update { prev -> prev.copy(recordingSamples = enabled) }
+    }
+
     fun resetToIdle(errorMessage: String? = null) {
+        val prevManual = _snapshot.value.manualCorrection
+        val prevRecording = _snapshot.value.recordingSamples
         _snapshot.value = LiveOverlayRuntimeSnapshot(
             status = if (errorMessage != null) OverlayServiceStatus.ERROR else OverlayServiceStatus.IDLE,
             analysisEnabled = false,
+            recordingSamples = prevRecording,
+            manualCorrection = prevManual,
             errorMessage = errorMessage
         )
     }
